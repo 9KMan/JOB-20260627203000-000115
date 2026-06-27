@@ -1,0 +1,159 @@
+// Prisma schema for Next.js + PostgreSQL backend
+// This schema defines the core data models for a typical backend API
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  ADMIN
+  USER
+  GUEST
+}
+
+enum ProjectStatus {
+  ACTIVE
+  INACTIVE
+  ARCHIVED
+}
+
+enum AuditAction {
+  CREATE
+  READ
+  UPDATE
+  DELETE
+  LOGIN
+  LOGOUT
+  SCORE_CALCULATE
+  WASM_EXECUTE
+}
+
+// ============================================
+// USER MODEL (Auth + RBAC)
+// ============================================
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  password  String   // Hashed password
+  role      UserRole @default(USER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Relations
+  projects    Project[]
+  apiRoutes   ApiRoute[]
+  auditLogs   AuditLog[]
+
+  @@index([email])
+  @@index([role])
+}
+
+// ============================================
+// PROJECT MODEL
+// ============================================
+
+model Project {
+  id          String        @id @default(cuid())
+  name        String
+  description String?
+  status      ProjectStatus @default(ACTIVE)
+  ownerId     String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  // Relations
+  owner         User          @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  scoringLogic  ScoringLogic[]
+  apiRoutes     ApiRoute[]
+
+  @@index([ownerId])
+  @@index([status])
+}
+
+// ============================================
+// API ROUTE MODEL
+// ============================================
+
+model ApiRoute {
+  id          String   @id @default(cuid())
+  path        String
+  method      String   // GET, POST, PUT, DELETE, etc.
+  description String?
+  projectId   String
+  userId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  project   Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  auditLogs AuditLog[]
+
+  @@unique([projectId, path, method])
+  @@index([projectId])
+  @@index([userId])
+}
+
+// ============================================
+// SCORING LOGIC MODEL
+// ============================================
+
+model ScoringLogic {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  inputSchema String   // JSON schema for input validation
+  outputSchema String  // JSON schema for output validation
+  wasmModule  String?  // Reference to WASM module path
+  projectId   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  auditLogs  AuditLog[]
+
+  @@index([projectId])
+}
+
+// ============================================
+// AUDIT LOG MODEL
+// ============================================
+
+model AuditLog {
+  id          String      @id @default(cuid())
+  action      AuditAction
+  entityType  String      // e.g., "Project", "User", "ApiRoute"
+  entityId    String?
+  details     String?     // JSON payload with additional details
+  ipAddress   String?
+  userAgent   String?
+  userId      String?
+  projectId   String?
+  routeId     String?
+  scoringId   String?
+  createdAt   DateTime    @default(now())
+
+  // Relations
+  user      User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  project   Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  apiRoute  ApiRoute?    @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  scoring   ScoringLogic? @relation(fields: [scoringId], references: [id], onDelete: SetNull)
+
+  @@index([action])
+  @@index([entityType])
+  @@index([userId])
+  @@index([projectId])
+  @@index([createdAt])
+}
